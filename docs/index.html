@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DipHunter Paper Scanner</title>
+<style>
+:root{--bg:#0e1117;--panel:#161b24;--line:#262d3a;--txt:#e6e9ef;--dim:#8b95a5;--green:#4ade80;--red:#f87171;--amber:#fbbf24;--blue:#60a5fa}
+@media (prefers-color-scheme: light){:root{--bg:#f5f6f8;--panel:#fff;--line:#dfe3ea;--txt:#171b22;--dim:#5d6676;--green:#15803d;--red:#b91c1c;--amber:#b45309;--blue:#1d4ed8}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--txt);font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+.wrap{max-width:1250px;margin:0 auto;padding:14px}
+header{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin-bottom:10px}
+h1{font-size:18px;margin:0}h1 small{color:var(--dim);font-weight:400;font-size:12px;margin-left:8px}
+.status{color:var(--dim);font-size:12px}.status.ok{color:var(--green)}.status.bad{color:var(--red)}
+button{background:var(--panel);color:var(--txt);border:1px solid var(--line);border-radius:6px;padding:6px 12px;cursor:pointer;font:inherit}button:hover{border-color:var(--blue)}
+.strip{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px 12px;margin-bottom:10px;font-size:13px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{border:1px solid var(--line);border-radius:6px;padding:3px 8px;font-size:12px;white-space:nowrap}
+.chip b{font-weight:600}
+.chip.up{border-color:var(--green)}.chip.up .tr{color:var(--green)}.chip.dn{border-color:var(--red)}.chip.dn .tr{color:var(--red)}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin-bottom:10px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px 12px}.card .k{color:var(--dim);font-size:11px;text-transform:uppercase;letter-spacing:.04em}.card .v{font-size:18px;font-weight:600}
+.tabs{display:flex;gap:4px;flex-wrap:wrap;margin-bottom:8px}.tabs button.on{background:var(--blue);color:#fff;border-color:var(--blue)}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px;overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:12.5px;white-space:nowrap}th{color:var(--dim);font-weight:500;text-align:left;border-bottom:1px solid var(--line);padding:5px 8px}td{padding:5px 8px;border-bottom:1px solid var(--line)}
+.pos{color:var(--green)}.neg{color:var(--red)}.dim{color:var(--dim)}.warnc{color:var(--amber)}
+.tag{padding:1px 6px;border-radius:4px;font-size:11px;font-weight:600}.tag.long{background:rgba(74,222,128,.15);color:var(--green)}.tag.short{background:rgba(248,113,113,.15);color:var(--red)}.tag.fresh{background:var(--amber);color:#000}
+.hint{color:var(--dim);font-size:12px;margin:0 0 8px}.warn{background:rgba(251,191,36,.12);border:1px solid var(--amber);color:var(--amber);border-radius:6px;padding:6px 10px;margin-bottom:8px;font-size:12.5px}
+.bar{margin-bottom:8px}.rules h3{margin:14px 0 4px;font-size:14px}.rules p,.rules li{font-size:13px}.rules ul{padding-left:18px;margin:4px 0}
+canvas{width:100%;max-width:1000px;height:auto}footer{color:var(--dim);font-size:11.5px;margin-top:12px}
+code{background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:0 4px;font-size:12px}
+</style></head><body><div class="wrap">
+<header><h1>DipHunter Paper Scanner <small>1:1 dip-buyer, 1h candles &middot; runs by itself on GitHub every 30 min &middot; paper trading only</small></h1>
+<div><span id="status" class="status">Loading...</span> <span id="cd" class="status"></span> <button id="btnRefresh">Reload data</button></div></header>
+<div id="errs"></div>
+<div class="strip"><div class="chips" id="rg">Loading scanner...</div></div>
+<div class="cards">
+<div class="card"><div class="k">Paper equity</div><div class="v" id="kEq">-</div></div>
+<div class="card"><div class="k">Return</div><div class="v" id="kRet">-</div></div>
+<div class="card"><div class="k">Max drawdown</div><div class="v" id="kDD">-</div></div>
+<div class="card"><div class="k">Open exposure</div><div class="v" id="kExp">-</div></div>
+<div class="card"><div class="k">Trades</div><div class="v" id="kTr" style="font-size:14px">-</div></div>
+<div class="card"><div class="k">Win rate</div><div class="v" id="kWin">-</div></div>
+<div class="card"><div class="k">Avg R / trade</div><div class="v" id="kR">-</div></div></div>
+<div class="status" id="since" style="margin-bottom:6px"></div>
+<div class="tabs"><button data-t="signals" class="on">Signals</button><button data-t="waiting">Waiting orders</button><button data-t="open">Open positions</button><button data-t="closed">Closed trades</button><button data-t="equity">Equity</button><button data-t="scanner">Scanner</button><button data-t="rules">Rules &amp; settings</button></div>
+<div class="panel" id="tabBody">Loading...</div>
+<footer>Research tool. Paper trading only: no orders are placed and no API keys are used. Backtests are not a promise of future results; this is not financial advice. Data: Binance public market data (spot), scanned by a scheduled GitHub job and saved in this repo.</footer>
+</div>
+<script>
+/* ================= DASHBOARD (reads data/state.json written by the scheduled scanner) ================= */
+const $ = (id) => document.getElementById(id);
+let S = { state: null, tab: 'signals', live: {} };
+const fp = (x) => !Number.isFinite(x) ? '-' : x >= 1000 ? x.toFixed(1) : x >= 100 ? x.toFixed(2) : x >= 1 ? x.toFixed(4) : x >= 0.01 ? x.toFixed(5) : x.toPrecision(4);
+const usd = (x) => !Number.isFinite(x) ? '-' : (x < 0 ? '-' : '') + '$' + Math.abs(x).toLocaleString(undefined, { maximumFractionDigits: 0 });
+const pct = (x, d = 1) => !Number.isFinite(x) ? '-' : (x * 100).toFixed(d) + '%';
+const tstr = (ms) => new Date(ms).toISOString().replace('T', ' ').slice(0, 16) + 'Z';
+const cls = (x) => x > 0 ? 'pos' : x < 0 ? 'neg' : '';
+const side = (s) => s === 1 ? '<span class="tag long">LONG</span>' : '<span class="tag short">SHORT</span>';
+const stc = (st) => String(st).startsWith('TAKEN') ? 'ok' : String(st).startsWith('SKIPPED') ? 'warnc' : String(st).startsWith('WAITING') ? 'warnc' : 'dim';
+const SYM = (s) => s.replace('USDT', '');
+
+function render() {
+  if (!S.state) return; const st = S.state, cfg = st.cfg;
+  const eq = st.equityNow, closed = st.closed;
+  $('kEq').textContent = usd(eq); $('kRet').textContent = pct(eq / cfg.startEquity - 1); $('kRet').className = 'v ' + cls(eq - cfg.startEquity);
+  $('kDD').textContent = pct(st.maxDD); $('kExp').textContent = pct(st.grossNow, 0);
+  const nPend = st.pendingCount != null ? st.pendingCount : st.pending.length;
+  $('kTr').textContent = `${st.closedCount} closed / ${st.open.length} open / ${nPend} waiting`;
+  $('kWin').textContent = closed.length ? pct(st.wins / closed.length, 0) : '-';
+  $('kR').textContent = closed.length ? (st.sumR / closed.length).toFixed(2) + 'R' : '-';
+  $('since').textContent = 'Paper account since ' + tstr(cfg.startMs) + ' · started with ' + usd(cfg.startEquity) + ' · risk ' + pct(cfg.risk, 1) + ' per trade';
+  // regime chips (top coins only; the Scanner tab shows everything)
+  const syms = Object.keys(st.scan);
+  const nAbove = syms.filter(sy => st.scan[sy].above).length;
+  $('rg').innerHTML = syms.slice(0, 12).map(sy => {
+    const g = st.scan[sy], px = Number.isFinite(S.live[sy]) ? S.live[sy] : g.live;
+    const up = g.above;
+    return `<span class="chip ${up ? 'up' : 'dn'}"><b>${SYM(sy)}</b> ${fp(px)} <span class="tr">${up ? 'above' : 'below'} SMA200</span> · RSI2 ${g.rsi2 == null ? '-' : g.rsi2.toFixed(0)}</span>`;
+  }).join('') + `<span class="chip">scanning <b>${st.universe.scanned}</b> coins · ${nAbove} above SMA200 · backtest win rate at 1:1: <b>~65-70%</b></span>`;
+  const age = (Date.now() - st.updatedMs) / 3600e3, msgs = [];
+  if (age > 3) msgs.push(`Data is ${age.toFixed(1)} hours old. The scanner may be paused: open the repo's Actions tab and check the "DipHunter scan" workflow (GitHub pauses scheduled jobs after 60 days without repo activity).`);
+  msgs.push(st.note);
+  $('errs').innerHTML = msgs.map((x, i) => `<div class="${i < msgs.length - 1 ? 'warn' : 'hint'}">${x}</div>`).join('');
+  renderTab();
+}
+
+function renderTab() {
+  const st = S.state, t = S.tab, el = $('tabBody'); let h = '';
+  if (t === 'signals') {
+    const now = Date.now();
+    const rows = st.log.slice(0, 120).map(x => {
+      const fresh = now - x.placeMs < 6 * 3600e3 && now >= x.placeMs;
+      return `<tr><td>${tstr(x.sigMs)}${fresh ? ' <span class="tag fresh">FRESH</span>' : ''}</td><td><b>${SYM(x.sym)}</b></td><td>${side(x.side)}</td>` +
+        `<td>${fp(x.limitPx)}</td><td>${fp(x.sl)}</td><td>${fp(x.tp)}</td><td>${pct(x.d / x.limitPx, 1)}</td><td>${tstr(x.expiryMs)}</td><td class="${stc(x.status)}">${x.status}</td></tr>`;
+    }).join('');
+    h = `<p class="hint">Every signal fires when a 1h candle CLOSES. A resting limit order is placed ${S.state.cfg.strat.offAtr} ATR beyond that close; stop and target are both ${S.state.cfg.strat.distAtr} ATR from the fill (1:1).
+      The order lives for ${S.state.cfg.strat.validH}h. If it never fills, nothing is traded and nothing is risked.</p>
+      <table><thead><tr><th>Signal candle</th><th>Coin</th><th>Side</th><th>Limit</th><th>Stop</th><th>Target</th><th>Dist.</th><th>Expires</th><th>Paper status</th></tr></thead><tbody>` +
+      (rows || '<tr><td colspan=9 class="dim">No signals yet. They appear after the next candle close.</td></tr>') + '</tbody></table>';
+  } else if (t === 'waiting') {
+    const pend = st.pending.slice(0, 100);
+    h = `<p class="hint">Limit orders placed by the paper account that have not been filled yet. They expire automatically after ${S.state.cfg.strat.validH} hours.${st.pending.length > pend.length ? ' Showing the ' + pend.length + ' most recent of ' + st.pending.length + '.' : ''}</p>
+      <table><thead><tr><th>Coin</th><th>Side</th><th>Limit</th><th>Stop</th><th>Target</th><th>Placed</th><th>Expires</th></tr></thead><tbody>` +
+      (pend.map(p => `<tr><td><b>${SYM(p.sym)}</b></td><td>${side(p.side)}</td><td>${fp(p.limitPx)}</td><td>${fp(p.sl)}</td><td>${fp(p.tp)}</td><td>${tstr(p.placeMs)}</td><td>${tstr(p.expiryMs)}</td></tr>`).join('') || '<tr><td colspan=7 class="dim">No resting limit orders right now.</td></tr>') + '</tbody></table>';
+  } else if (t === 'open') {
+    h = `<table><thead><tr><th>Filled</th><th>Coin</th><th>Side</th><th>Entry</th><th>Last</th><th>Stop</th><th>Target</th><th>Notional</th><th>Risk $</th><th>Unrealized</th></tr></thead><tbody>` +
+      (st.open.map(p => {
+        const px = Number.isFinite(S.live[p.sym]) ? S.live[p.sym] : p.last;
+        const un = p.N * p.side * (px / p.entry - 1);
+        return `<tr><td>${tstr(p.fillMs)}</td><td><b>${SYM(p.sym)}</b></td><td>${side(p.side)}</td><td>${fp(p.entry)}</td><td>${fp(px)}</td><td>${fp(p.sl)}</td><td>${fp(p.tp)}</td><td>${usd(p.N)}</td><td>${usd(p.riskAmt)}</td><td class="${cls(un)}">${usd(un)}</td></tr>`;
+      }).join('') || '<tr><td colspan=10 class="dim">No open paper positions.</td></tr>') + '</tbody></table>';
+  } else if (t === 'closed') {
+    h = `<div class="bar"><button onclick="exportClosed()">Export CSV</button></div><table><thead><tr><th>Exit</th><th>Coin</th><th>Side</th><th>Entry</th><th>Exit</th><th>Why</th><th>Held</th><th>Notional</th><th>P/L</th><th>R</th><th>Funding</th></tr></thead><tbody>` +
+      (st.closed.slice().reverse().map(p => `<tr><td>${tstr(p.exitMs)}</td><td><b>${SYM(p.sym)}</b></td><td>${side(p.side)}</td><td>${fp(p.entry)}</td><td>${fp(p.exitPx)}</td>` +
+        `<td class="${p.outcome === 'target' ? 'pos' : 'neg'}">${p.outcome}</td><td>${p.barsHeld}h</td><td>${usd(p.N)}</td><td class="${cls(p.pnl)}">${usd(p.pnl)}</td><td class="${cls(p.R)}">${Number.isFinite(p.R) ? p.R.toFixed(2) : '-'}</td><td>${usd(p.funding || 0)}</td></tr>`).join('') || '<tr><td colspan=11 class="dim">No closed trades yet.</td></tr>') + '</tbody></table>';
+  } else if (t === 'equity') {
+    h = '<canvas id="cv" width="1000" height="320"></canvas><p class="hint">Equity is marked daily and includes open positions at the latest price. Costs and funding are already inside.</p>';
+  } else if (t === 'scanner') {
+    const strat = st.cfg.strat;
+    h = `<p class="hint">Live look at every coin the paper account watches. A LONG signal fires when RSI(2) drops below ${strat.rsiTh} while price is above its ${strat.smaLen}-hour average; then a limit buy is placed ${strat.offAtr} ATR below the current close. Shorts are the mirror image.</p>
+      <table><thead><tr><th>Coin</th><th>Price</th><th>SMA${strat.smaLen}</th><th>Trend</th><th>RSI(2)</th><th>ATR(1h)</th><th>Next long limit</th><th>Next short limit</th></tr></thead><tbody>` +
+      Object.keys(st.scan).slice(0, 200).map(sy => {
+        const g = st.scan[sy], px = Number.isFinite(S.live[sy]) ? S.live[sy] : (g.live || g.close);
+        return `<tr><td><b>${SYM(sy)}</b></td><td>${fp(px)}</td><td>${fp(g.sma200)}</td><td class="${g.above ? 'pos' : 'neg'}">${g.above ? 'above' : 'below'}</td>` +
+          `<td class="${g.rsi2 != null && g.rsi2 < strat.rsiTh ? 'warnc' : ''}">${g.rsi2 == null ? '-' : g.rsi2.toFixed(1)}</td><td>${pct(g.atrPct, 2)}</td>` +
+          `<td class="dim">${fp(g.limitIfLong)}</td><td class="dim">${fp(g.limitIfShort)}</td></tr>`;
+      }).join('') + '</tbody></table><p class="hint">"Next limit" prices move every hour; they are only placed when the RSI condition also fires. Prices update in your browser every minute; the paper account itself updates every 30 minutes.</p>';
+  } else if (t === 'rules') {
+    h = RULES_HTML();
+  }
+  el.innerHTML = h;
+  if (t === 'equity') drawEquity();
+  document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.t === t));
+}
+
+function drawEquity() {
+  const cv = $('cv'); if (!cv) return; const g = cv.getContext('2d'), W = cv.width, H = cv.height, e = S.state.equity; g.clearRect(0, 0, W, H);
+  g.fillStyle = '#9aa4b2'; g.font = '12px sans-serif';
+  if (e.length < 2) { g.fillText('Not enough data yet (needs at least 2 days).', 20, 30); return; }
+  const se = S.state.cfg.startEquity, mn = Math.min(...e.map(x => x.eq), se), mx = Math.max(...e.map(x => x.eq), se), pad = 40;
+  const y = v => H - pad - (v - mn) / (mx - mn || 1) * (H - 2 * pad), x = i => pad + i / (e.length - 1) * (W - 2 * pad);
+  g.strokeStyle = '#2a3140'; g.beginPath(); g.moveTo(pad, y(se)); g.lineTo(W - pad, y(se)); g.stroke();
+  g.strokeStyle = '#4ade80'; g.lineWidth = 2; g.beginPath(); e.forEach((p, i) => i ? g.lineTo(x(i), y(p.eq)) : g.moveTo(x(i), y(p.eq))); g.stroke();
+  g.fillText(usd(mx), 4, y(mx) + 4); g.fillText(usd(mn), 4, y(mn) + 4); g.fillText(tstr(e[0].t).slice(0, 10), pad, H - 10); g.fillText(tstr(e[e.length - 1].t).slice(0, 10), W - pad - 60, H - 10);
+}
+
+function RULES_HTML() {
+  const c = S.state.cfg, s = c.strat;
+  return `<div class="rules">
+  <h3>The strategy (DipHunter, 1:1 dip-buyer on 1h candles)</h3>
+  <p><b>Long setup.</b> On the 1-hour chart, when the 2-period RSI closes below ${s.rsiTh} while price is still ABOVE its ${s.smaLen}-hour average (panic dip inside an uptrend), the system places a <b>limit buy</b> ${s.offAtr} ATR(14) BELOW that candle's close - it only gets filled if the panic continues deeper.</p>
+  <p><b>Short setup.</b> The exact mirror: RSI(2) above ${100 - s.rsiTh} while price is below the average, then a limit sell ${s.offAtr} ATR above the close.</p>
+  <p><b>Exits.</b> Once filled, the target and the stop are BOTH ${s.distAtr} ATR from the fill price - a strict 1:1 risk/reward. The limit order expires after ${s.validH} hours if never filled (no trade, no cost). If one candle touches both the stop and the target, the stop is assumed first (conservative).</p>
+  <h3>What the backtest said (2021-2026, 5 major coins, costs included)</h3>
+  <ul><li>4,793 trades, about <b>70% wins at 1:1</b> (65.5% under the strictest candle-by-candle check), profit factor ~1.6-2.1.</li>
+  <li>Every coin profitable (69-73%), every year positive, zero losing months out of 71 by win rate; worst year still 67% wins.</li>
+  <li>Worst streak: 9 losses in a row; worst drawdown about 15R (15 x the risk per trade).</li>
+  <li>About 75% of limit orders fill; the rest expire for free. Roughly 2 fills per day across the 5 majors.</li></ul>
+  <h3>Stress test: the WHOLE Binance futures universe (2024-2026)</h3>
+  <ul><li>896 of 930 coins ever listed (delisted included), 207,256 paper trades, same rules.</li>
+  <li><b>69.1% wins at 1:1</b>, +0.33R average per trade, profit factor 2.0.</li>
+  <li>Same result in every liquidity bucket (small caps to $1B+/day), every year, longs and shorts alike.</li>
+  <li>96% of coins ended profitable; the few losers were stock-index perps (tokenized stocks behave like equities, not crypto - and the scanner cannot scan them anyway because it needs the spot pair).</li></ul>
+  <p><b>Treat those numbers as an upper bound.</b> The rules were found by searching many combinations on this same history, and live fills at the backtest price are never guaranteed. Expect less; judge the paper account after 3 months and 100+ closed trades.</p>
+  <h3>Paper-trading assumptions</h3>
+  <ul><li>Costs: ${pct(c.cost, 3)} per round trip (maker-style fees plus slippage) and funding of ${pct(c.fundingPct8h, 3)} per 8h held, both applied at exit.</li>
+  <li>Signals, fills and exits are resolved only on CLOSED candles; the account rebuilds itself the same way on every scan (fully deterministic).</li>
+  <li>Prices are Binance spot candles; the perpetuals of these majors track spot within a few basis points.</li>
+  <li>Position size: ${pct(c.risk, 1)} of equity to the stop, capped at ${pct(c.maxPos, 0)} of equity per position and ${pct(c.maxGross, 0)} total; one trade per coin at a time.</li>
+  <li>This page places NO real orders and uses no API keys.</li></ul>
+  <h3>Settings</h3>
+  <p>Settings live in <code>config.json</code> in your GitHub repo: <code>risk</code> (0.005 = 0.5% per trade), <code>startEquity</code>, <code>cost</code>, <code>fundingPct8h</code>, and the scanning universe: <code>universe.minVol</code> (minimum 24h volume in USD, default 10M) and <code>universe.maxScan</code> (how many coins to scan, default 150). Set <code>symbols</code> to a list like <code>["BTCUSDT","ETHUSDT"]</code> to pin a fixed set of coins instead. Coins that already paper-traded stay in the universe even if their volume drops, so the account stays continuous. Edit the file on GitHub and the next scan (within 30 minutes) recomputes the whole paper account with the new values. The account starts from the moment this repo first runs a scan - no backfilled trades. To restart it, delete the <code>startMs</code> line.</p></div>`;
+}
+
+function dl(name, text) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'text/csv' })); a.download = name; a.click(); }
+function exportClosed() {
+  const h = 'exit_utc,coin,side,entry,exit,outcome,hours_held,notional,pnl,R,funding\n';
+  dl('diphunter_closed_trades.csv', h + S.state.closed.map(p => [tstr(p.exitMs), p.sym, p.side === 1 ? 'long' : 'short', p.entry, p.exitPx, p.outcome, p.barsHeld, p.N.toFixed(2), p.pnl.toFixed(2), (+p.R).toFixed(3), (p.funding || 0).toFixed(2)].join(',')).join('\n'));
+}
+function exportLog() {
+  const h = 'first_seen_utc,signal_candle_utc,coin,side,limit,status\n';
+  dl('diphunter_signal_log.csv', h + S.state.log.map(x => [tstr(x.seen), tstr(x.sigMs), x.sym, x.side === 1 ? 'long' : 'short', x.limitPx, '"' + x.status + '"'].join(',')).join('\n'));
+}
+
+async function load() {
+  try {
+    const r = await fetch('data/state.json?t=' + Date.now()); if (!r.ok) throw new Error('HTTP ' + r.status);
+    const st = await r.json(); S.state = st; render();
+    pollLive(); // prices update right away once we know which coins we scan
+    $('status').textContent = 'Last scan: ' + tstr(st.updatedMs); $('status').className = 'status ok';
+  } catch (e) { $('status').textContent = 'No data yet (' + e.message + '). Run the workflow once from the Actions tab.'; $('status').className = 'status bad'; }
+}
+/* browser-side live prices (best effort; the scan data works without them) */
+async function pollLive() {
+  try {
+    const syms = S.state ? Object.keys(S.state.scan) : [];
+    if (!syms.length) return;
+    // Binance allows at most 100 symbols per request
+    for (let i = 0; i < syms.length; i += 100) {
+      const q = encodeURIComponent(JSON.stringify(syms.slice(i, i + 100)));
+      const r = await fetch('https://data-api.binance.vision/api/v3/ticker/24hr?symbols=' + q);
+      if (!r.ok) continue;
+      for (const t of await r.json()) S.live[t.symbol] = +t.lastPrice;
+    }
+    if (S.state && ['open', 'scanner'].includes(S.tab)) renderTab();
+    if (S.state && S.tab === 'signals') render(); // refresh chips
+  } catch (e) { /* ignore: geo-blocked or offline */ }
+}
+function tickCountdown() {
+  const m = new Date().getUTCMinutes() % 30, left = 30 - m;
+  $('cd').textContent = 'next scan in ~' + (left === 30 ? 30 : left) + ' min';
+}
+window.addEventListener('DOMContentLoaded', () => {
+  document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { S.tab = b.dataset.t; if (S.state) renderTab(); });
+  $('btnRefresh').onclick = load; load(); setInterval(load, 5 * 60000);
+  pollLive(); setInterval(pollLive, 60000);
+  tickCountdown(); setInterval(tickCountdown, 30000);
+});
+</script></body></html>
